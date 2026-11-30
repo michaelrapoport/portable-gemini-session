@@ -1,0 +1,23 @@
+{
+  "profiles": {
+    "personal-api": {
+      "kind": "gemini-api-key",
+      "apiKeyEnv": "GEMINI_API_KEY"
+    },
+    "work-vertex-oauth": {
+      "kind": "oauth-user",
+      "project": "your-gcp-project-id",
+      "location": "us-central1",
+      "clientId": "YOUR_CLIENT_ID.apps.googleusercontent.com",
+      "clientSecretEnv": "PGS_OAUTH_CLIENT_SECRET",
+      "tokenFile": "~/.config/pgs/tokens/work-vertex.json",
+      "quotaProject": "your-gcp-project-id"
+    },
+    "adc-profile": {
+      "kind": "adc-file",
+      "credentialsFile": "~/.config/adc-emitter/credentials.json",
+      "project": "your-gcp-project-id",
+      "location": "us-central1"
+    }
+  }
+}
