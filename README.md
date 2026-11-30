@@ -1,18 +1,38 @@
-# Portable Gemini Session (`portable-gemini-session`)
+![portable-gemini-session banner](assets/banner.png)
+
+# portable-gemini-session
+
+**Auth-agnostic, persistent Gemini session engine and CLI (`pgs`) built on `@google/genai` and `node:sqlite`.**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Node.js >= 22.5](https://img.shields.io/badge/Node.js-%3E%3D22.5-339933.svg)](https://nodejs.org/)
+[![Sponsor](https://img.shields.io/badge/Sponsor-GitHub%20Sponsors-ea4aaa.svg)](https://github.com/sponsors/michaelrapoport)
 
-An auth-agnostic, persistent Gemini session engine, TypeScript library, and CLI (`pgs`) built on the official `@google/genai` SDK. It decouples **conversation state** (turns, tool calls/results, system instructions, token usage, and conversation branch trees) from **authentication & endpoint transport**—letting you start a session with one backend (such as a Gemini Developer API key) and seamlessly resume, fork, or export/import it on another (such as Vertex AI with your own OAuth 2.0 PKCE client, an ADC JSON file, or a local credential broker) without `gcloud` CLI dependencies.
+`portable-gemini-session` decouples **Gemini conversation state** (multi-turn history, branch trees, system instructions, tool turns, and token usage) from **authentication and endpoint transport**. Prototype a conversation with a Gemini Developer API key, then resume, fork, or export that exact session to run on Vertex AI with your own OAuth 2.0 PKCE client, an ADC file, or a local credential broker—with no `gcloud` CLI required.
 
-## Features
+---
 
-- **SQLite Session & Branch Tree Store:** Uses Node.js built-in synchronous `node:sqlite` (`DatabaseSync`) with WAL journaling (`PRAGMA journal_mode = WAL`) and foreign-key enforcement (`PRAGMA foreign_keys = ON`)—zero native C++ addon builds required.
-- **Pluggable Auth Adapters:** Supports `gemini-api-key`, `adc-file` (`authorized_user` / `service_account` / `external_account`), `oauth-user` (PKCE `S256` with `127.0.0.1` loopback), and `broker` (`local-credential-broker`). See [examples/profiles.example.json](examples/profiles.example.json).
-- **Portable `.gsession.json` Bundles:** Export and import sessions across machines with automatic recursive secret scrubbing (`scrubSecrets` / `assertNoSecrets`).
-- **Cross-Endpoint Attachment Guard:** Detects incompatible `fileData.fileUri` schemes (`generativelanguage.googleapis.com` vs. `gs://`) when switching backends mid-session.
+## What Makes It Different
 
-## Installation & Quick Start
+- **Zero-Native-Build SQLite Persistence:** Uses Node.js built-in synchronous `node:sqlite` (`DatabaseSync`) with WAL journaling and parent-turn pointers for tree branching, avoiding C++ addon build failures across platforms.
+- **Backend Switching Mid-Conversation:** Canonical `@google/genai` turn serialization lets turn 1 run on `gemini-api-key` and turn 2 resume seamlessly on `vertexai` OAuth or ADC.
+- **Secret-Scrubbed `.gsession.json` Portability:** Bundles strip any credential or `Authorization` metadata (`scrubSecrets` / `assertNoSecrets`) and re-assign local session IDs on import.
+- **Cross-Endpoint Attachment Guard:** Explicitly catches `fileData.fileUri` scheme mismatches (`generativelanguage.googleapis.com` vs. `gs://`) before sending a turn to a different backend.
+
+## Key Capabilities
+
+- **Branch & Fork Any Turn:** Create clean parallel branches at any historical `turnId` (`pgs fork`).
+- **Interactive REPL & Scriptable Single-Shot CLI:** Stream tokens live or run `--prompt "..." --no-stream` in automation scripts.
+- **Reference-Only Profile Storage:** `~/.config/pgs/profiles.json` (`0600`) stores env var names and file paths—never inline raw API keys or secrets (see [examples/profiles.example.json](examples/profiles.example.json)).
+
+## Tech Stack
+
+- **Runtime & CLI:** TypeScript (ESM), Node.js `>=22.5.0`, `commander`
+- **AI & Auth SDKs:** `@google/genai`, `google-auth-library`
+- **Storage & Validation:** Built-in `node:sqlite` (`DatabaseSync` WAL), `zod`
+- **Testing:** `vitest` (store branching, bundle scrubbing, auth resolution, streaming runner, CLI)
+
+## Quick Start
 
 ```bash
 git clone https://github.com/michaelrapoport/portable-gemini-session.git
@@ -22,36 +42,27 @@ npm run build
 npm test
 ```
 
-### Example Workflow
+Create a session on a Gemini API key profile and resume it on Vertex AI:
 
 ```bash
-# 1. Register auth profiles (references only, no raw secrets saved)
 node ./dist/cli.js auth add-profile personal-api --kind gemini-api-key --api-key-env GEMINI_API_KEY
 node ./dist/cli.js auth add-profile work-vertex --kind adc-file \
-  --credentials-file ~/.config/adc-emitter/credentials.json \
-  --project my-gcp-project --location us-central1
+  --credentials-file ~/.config/adc-emitter/credentials.json --project your-gcp-project --location us-central1
 
-# 2. Start a session on personal-api
 node ./dist/cli.js new --model gemini-2.5-flash --title "Architecture Review"
 node ./dist/cli.js chat <sessionId> --profile personal-api --prompt "Summarize key trade-offs."
-
-# 3. Continue or fork the exact same conversation on Vertex AI
-node ./dist/cli.js chat <sessionId> --profile work-vertex --prompt "Now write the Terraform plan."
+node ./dist/cli.js chat <sessionId> --profile work-vertex --prompt "Continue with Terraform modules."
 node ./dist/cli.js export <sessionId> --out review.gsession.json
 ```
 
-## CLI Reference (`pgs`)
+## Supported Auth Adapters
 
-| Command | Description |
-|---|---|
-| `pgs auth add-profile <name>` | Configure a named auth profile (`gemini-api-key`, `adc-file`, `oauth-user`, or `broker`). |
-| `pgs auth login <profile>` | Complete interactive OAuth 2.0 PKCE browser login for an `oauth-user` profile. |
-| `pgs auth list` / `remove <name>` | Inspect or delete configured auth profiles. |
-| `pgs new` | Create a new session with optional `--model`, `--system`, and `--title`. |
-| `pgs list` / `history <sessionId>` | List sessions or inspect branch turn history. |
-| `pgs chat <sessionId> --profile <p>` | Interactive REPL or single-shot `--prompt` turn execution (`--no-stream` supported). |
-| `pgs fork <sessionId> --at-turn <id>` | Fork a conversation at any prior turn into a new session branch. |
-| `pgs export` / `import` | Export or import secret-scrubbed `.gsession.json` bundles. |
+| Adapter (`--kind`) | Target Backend | Credential Source |
+|---|---|---|
+| `gemini-api-key` | Gemini Developer API | Environment variable (`apiKeyEnv`) |
+| `adc-file` | Vertex AI | Explicit `authorized_user`, `service_account`, or `external_account` JSON path |
+| `oauth-user` | Vertex AI | Built-in `127.0.0.1` PKCE `S256` login (`pgs auth login`) + `0600` token file |
+| `broker` | Vertex AI or Gemini API | Local proxy URL (e.g., `local-credential-broker`) + optional auth header env var |
 
 ## Documentation
 
@@ -61,11 +72,11 @@ node ./dist/cli.js export <sessionId> --out review.gsession.json
 - [Security Policy](SECURITY.md)
 - [Contributing](CONTRIBUTING.md)
 
-## Support & Donations
+## Support
 
-If you find this project helpful and want to support ongoing open-source work:
+If this project helps keep your Gemini workflows portable, consider supporting its development:
 
-- **Cash / Card (GitHub Sponsors):** [https://github.com/sponsors/michaelrapoport](https://github.com/sponsors/michaelrapoport)
+- **GitHub Sponsors (Cash / Card):** [https://github.com/sponsors/michaelrapoport](https://github.com/sponsors/michaelrapoport)
 - **Crypto:**
   - **Bitcoin (BTC):** `19ZDZWMcUYhwPaHSft7ghB1cuYctBA4VYS`
   - **Ethereum (ETH):** `0xEa467B363C4169eE5FcF2878afA2a97Bd75CB915`
@@ -75,4 +86,4 @@ If you find this project helpful and want to support ongoing open-source work:
 ## Author & License
 
 - **Author:** **Michael Rapoport** — [michaelrapoport@gmail.com](mailto:michaelrapoport@gmail.com) · [github.com/michaelrapoport](https://github.com/michaelrapoport)
-- **License:** [MIT License](LICENSE) — Copyright (c) 2026 Michael Rapoport
+- **License:** [MIT License](LICENSE)
